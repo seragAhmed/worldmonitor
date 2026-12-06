@@ -455,6 +455,57 @@ describe('docs-mcp handler', () => {
     assert.equal(res.headers.get('content-type'), 'application/json');
   });
 
+  // #11886: the upstream answers a GET with its JSON server description, so a
+  // person who opened /docs/mcp in a browser landed on raw JSON.
+  const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
+
+  function get(headers = {}, method = 'GET') {
+    return new Request('https://www.worldmonitor.app/api/docs-mcp', { method, headers });
+  }
+
+  it('sends a browser navigation to the MCP quickstart without calling the upstream', async () => {
+    const calls = mockUpstream('{"server":{"name":"World Monitor"}}', { contentType: 'application/json' });
+    const res = await handler(get({ accept: BROWSER_ACCEPT }));
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/docs/mcp-quickstart');
+    assert.equal(res.headers.get('cache-control'), 'no-store', 'a stored redirect could be replayed to an MCP client');
+    assert.match(res.headers.get('vary') ?? '', /\baccept\b/i);
+    assert.equal(calls.length, 0, 'the redirect is answered locally');
+  });
+
+  it('keeps proxying GET for MCP clients and tools that do not ask for a page', async () => {
+    const cases = [
+      ['an SSE stream open', { accept: 'text/event-stream' }],
+      ['a client that lists both SSE and HTML', { accept: 'text/html, text/event-stream' }],
+      ['an SSE resume', { accept: BROWSER_ACCEPT, 'last-event-id': '42' }],
+      ['a wildcard Accept (curl)', { accept: '*/*' }],
+      ['a JSON probe', { accept: 'application/json' }],
+      ['HTML refused with q=0', { accept: 'text/html;q=0, application/json' }],
+      ['no Accept header', {}],
+    ];
+    for (const [label, headers] of cases) {
+      const calls = mockUpstream('{"server":{"name":"World Monitor"}}', { contentType: 'application/json' });
+      const res = await handler(get(headers));
+      assert.equal(res.status, 200, `${label}: upstream status is passed through`);
+      assert.equal(res.headers.get('location'), null, `${label}: not redirected`);
+      assert.equal(calls.length, 1, `${label}: reaches the upstream`);
+    }
+  });
+
+  it('never redirects POST or DELETE, whatever Accept says', async () => {
+    const postCalls = mockUpstream('event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{}}\n\n');
+    const posted = await handler(post('{"jsonrpc":"2.0","id":1,"method":"ping"}', { accept: BROWSER_ACCEPT }));
+    assert.equal(posted.status, 200);
+    assert.equal(posted.headers.get('location'), null);
+    assert.equal(postCalls.length, 1);
+
+    const deleteCalls = mockUpstream('', { contentType: 'application/json' });
+    const deleted = await handler(get({ accept: BROWSER_ACCEPT }, 'DELETE'));
+    assert.equal(deleted.status, 200);
+    assert.equal(deleted.headers.get('location'), null);
+    assert.equal(deleteCalls.length, 1);
+  });
+
   it('drops upstream Set-Cookie so Mintlify cannot set cookies on the app origin', async () => {
     clearUpstashEnv();
     globalThis.fetch = async () =>

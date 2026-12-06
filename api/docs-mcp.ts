@@ -15,16 +15,23 @@
 //      filesystem tool alone spends ~7 KB listing every mounted OpenAPI file,
 //      and the whole list cost ~770 tokens per tool (ora.ai asks for <=400).
 //      Names, schemas and annotations pass through unchanged.
+//   4. a browser navigation (a GET that names text/html and does not ask for
+//      the SSE stream) is redirected to the MCP quickstart. Mintlify reserves
+//      the /mcp slug, so this URL can have no docs page, and the upstream
+//      answers such a GET with its JSON server description (#11886).
 // Genuine tool-execution failures deliberately stay `isError` results — the
 // MCP spec reserves top-level errors for protocol-level failures only.
 import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, getClientIp, rateLimitKeyForIp } from '../server/_shared/rate-limit';
 import { readBoundedRequestBody, RequestBodyTooLargeError } from './mcp/bounded-body';
 import { MAX_JSON_RPC_BODY_BYTES } from './mcp/body-limits';
-import { safeJsonRpcId } from './mcp/utils';
+import { clientAcceptsSse, safeJsonRpcId } from './mcp/utils';
 
 export const config = { runtime: 'edge' };
 
 const UPSTREAM_URL = 'https://worldmonitor.mintlify.dev/docs/mcp';
+// Where a person who opens the transport URL in a browser is sent. Relative,
+// so it stays on the host (and preview deployment) the request came in on.
+const BROWSER_DOCS_PATH = '/docs/mcp-quickstart';
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const RATE_LIMIT_ERROR_CODE = -32029; // JSON-RPC code mirrored from api/mcp.ts
 
@@ -300,12 +307,33 @@ function upstreamResponseHeaders(upstream: Response): Headers {
   return withCors(headers);
 }
 
+/** True when Accept names text/html itself (not a wildcard) with a non-zero q, as a browser navigation does. */
+function clientAcceptsHtml(req: Request): boolean {
+  return (req.headers.get('accept') ?? '').split(',').some((entry) => {
+    const [type, ...params] = entry.split(';').map((part) => part.trim().toLowerCase());
+    if (type !== 'text/html') return false;
+    const quality = params.find((part) => part.startsWith('q='));
+    return !quality || (Number.isFinite(Number(quality.slice(2))) && Number(quality.slice(2)) > 0);
+  });
+}
+
 export default async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: withCors({}) });
   }
   if (!['GET', 'POST', 'DELETE'].includes(req.method)) {
     return jsonRpcErrorResponse(405, null, -32600, `Method ${req.method} not allowed`, { Allow: 'GET, POST, DELETE, OPTIONS' });
+  }
+
+  // An MCP client opens the stream with Accept: text/event-stream and resumes
+  // it with Last-Event-ID; only a browser navigation names text/html alone.
+  // Answered before the limiter: it does no upstream or Redis work. no-store
+  // and Vary keep a cache from replaying the redirect to an MCP client.
+  if (req.method === 'GET' && clientAcceptsHtml(req) && !clientAcceptsSse(req) && !req.headers.get('last-event-id')) {
+    return new Response(null, {
+      status: 302,
+      headers: withCors({ Location: BROWSER_DOCS_PATH, 'Cache-Control': 'no-store', Vary: 'Accept' }),
+    });
   }
 
   if (req.method !== 'POST') {
