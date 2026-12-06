@@ -27828,6 +27828,12 @@ body.map-width-resizing {
   margin: 3px 0 5px;
   padding-left: 14px;
 }
+/* The reset leaves ol with no padding, so its outside markers were clipped at
+   the bubble edge. In em: a "10." marker grows with the panel text scale. */
+.chat-msg-body ol {
+  margin: 3px 0 5px;
+  padding-inline-start: 2em;
+}
 .chat-msg-body li { margin-bottom: 3px; line-height: 1.5; }
 .chat-msg-body table {
   border-collapse: collapse;
