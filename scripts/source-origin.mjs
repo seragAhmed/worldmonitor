@@ -361,6 +361,7 @@ const HOST_ORIGINS = Object.freeze({
   'data.1212.mn': 'MN',
   'datos.odepa.gob.cl': 'CL',
   'www.stats.gov.sa': 'SA',
+  'bdm.insee.fr': 'FR',
   'theatlantic.com': 'US',
   'www.ocpv-ci.com': 'CI',
   'api.cammesa.com': 'AR',

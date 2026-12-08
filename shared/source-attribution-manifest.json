@@ -2616,6 +2616,20 @@
       ]
     },
     {
+      "host": "bdm.insee.fr",
+      "provider": "bdm.insee.fr",
+      "kind": "structured",
+      "observed": true,
+      "license": "Licence Ouverte / Open Licence 2.0 (Etalab), the licence INSEE applies to its statistical data (read 2026-12-07)",
+      "attribution": "Credit \"Source : Insee\", link bdm.insee.fr, give the date of the last update when known, and note that WorldMonitor translates the item labels.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/insee.mjs"
+        }
+      ]
+    },
+    {
       "host": "bdnews24.com",
       "provider": "bdnews24.com",
       "kind": "feed",
